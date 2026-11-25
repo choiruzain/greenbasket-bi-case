@@ -1,0 +1,8 @@
+data/
+__pycache__/
+*.pyc
+.venv/
+
+# instructor-only material (answer keys) never goes public
+teaching/instructor/
+generator/check_patterns.py
