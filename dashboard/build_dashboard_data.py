@@ -14,6 +14,7 @@ because those breakdowns are what students must discover.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -24,6 +25,15 @@ TZ = "Australia/Melbourne"
 
 def month(s: pd.Series) -> pd.Series:
     return s.dt.to_period("M").astype(str)
+
+
+def normalise_supplier(name: str) -> str:
+    """Same rule as etl/build_warehouse.py: 'SUNNY VALLEY FARMS', 'Sunny Valley Farms Pty Ltd' -> 'sunny valley'."""
+    s = re.sub(r"[^a-z ]", " ", str(name).lower())
+    s = re.sub(r"\b(pty|ltd|co|collective|farms?|bakers?|bakery|orchards?|meats|seafood)\b", " ", s)
+    s = s.replace(" w ", " western ")
+    s = re.sub(r"^w ", "western ", s.strip())
+    return " ".join(s.split())
 
 
 def main(src: Path, out: Path) -> None:
@@ -93,7 +103,12 @@ def main(src: Path, out: Path) -> None:
     deliv = pd.concat(pd.read_csv(p) for p in sorted(inv.glob("deliveries_*.csv")))
     woff = pd.concat(pd.read_csv(p) for p in sorted(inv.glob("writeoffs_*.csv")))
     suppliers = pd.read_csv(inv / "suppliers.csv")
-    dq["supplier_name_spellings_matched"] = int(deliv.supplier_name.nunique())
+    official_by_norm = dict(zip(suppliers.supplier_name.map(normalise_supplier), suppliers.supplier_code))
+    matched = deliv.supplier_name.map(normalise_supplier).map(official_by_norm)
+    if matched.isna().any():
+        sys.exit(f"Supplier names not in suppliers.csv: {sorted(deliv.supplier_name[matched.isna()].unique())}")
+    dq["supplier_name_spellings"] = int(deliv.supplier_name.nunique())
+    dq["suppliers_after_matching"] = int(matched.nunique())
     dq["official_suppliers"] = len(suppliers)
     for df in (deliv, woff):
         g = df.unit == "g"

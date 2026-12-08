@@ -1,0 +1,51 @@
+# GreenBasket source systems and warehouse.
+#
+#   docker compose up -d postgres mongo     # start the databases
+#   docker compose run --rm etl             # generate data, load sources, build the star schema
+#
+# PostgreSQL holds the POS and loyalty source schemas plus the dw star schema.
+# MongoDB holds the click-and-collect app documents.
+# Inventory and external files stay as CSV in data/sources (the "landing folder").
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: greenbasket
+      POSTGRES_USER: gb
+      POSTGRES_PASSWORD: gb
+    ports:
+      - "55432:5432"
+    volumes:
+      - ./sql:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gb -d greenbasket"]
+      interval: 3s
+      retries: 20
+
+  mongo:
+    image: mongo:7
+    ports:
+      - "57017:27017"
+    volumes:
+      - mongodata:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 3s
+      retries: 20
+
+  etl:
+    build: .
+    depends_on:
+      postgres: { condition: service_healthy }
+      mongo: { condition: service_healthy }
+    environment:
+      PG_DSN: postgresql://gb:gb@postgres:5432/greenbasket
+      MONGO_URI: mongodb://mongo:27017
+    volumes:
+      - ./data:/app/data
+    command: ["python", "etl/run_all.py"]
+
+volumes:
+  pgdata:
+  mongodata:
